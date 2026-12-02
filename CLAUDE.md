@@ -14,11 +14,11 @@ Used by Bob's band at rehearsal, so the live site must always work.
 
 ## Code conventions
 
-- One self-contained `index.html`: HTML, CSS and vanilla JavaScript inline. No frameworks, no build step, no external scripts.
+- One self-contained `index.html`: HTML, CSS and vanilla JavaScript inline. No frameworks, no build step, no external scripts except the GoatCounter visit counter.
 - Only external resource allowed: the Google Fonts stylesheet (the page must still work without it).
 - Always output the complete file.
 - Keep a semver version in an HTML comment at the top of `index.html`; bump it with each change (patch for fixes, minor for features).
-- Nothing the user pastes may leave their browser: no network requests, no analytics.
+- Nothing the user pastes may leave their browser: the page's own script makes no network requests. The only analytics is GoatCounter (`https://gc.zgo.at/count.js`, dashboard https://bobmacw.goatcounter.com), which counts page visits only; add no other analytics or trackers.
 - Escape pasted text before inserting it into the page.
 
 ## Transposing rules
