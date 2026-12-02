@@ -104,8 +104,15 @@ console.log("Safety");
 }
 {
   const urls = [...html.matchAll(/(?:src|href)=["'](https?:\/\/[^"']+)/g)].map((m) => m[1]);
-  const bad = urls.filter((u) => !/^https:\/\/fonts\.(googleapis|gstatic)\.com(\/|$)/.test(u));
-  !bad.length ? pass("only Google Fonts loaded from outside") : fail("only Google Fonts loaded from outside", bad.join(", "));
+  // Allowed: Google Fonts, plus the GoatCounter visit counter (page visits only; never sees pasted charts).
+  const allowed = (u) => /^https:\/\/fonts\.(googleapis|gstatic)\.com(\/|$)/.test(u) || u === "https://gc.zgo.at/count.js";
+  const bad = urls.filter((u) => !allowed(u));
+  !bad.length ? pass("only Google Fonts and GoatCounter loaded from outside") : fail("only Google Fonts and GoatCounter loaded from outside", bad.join(", "));
+}
+{
+  // Protocol-relative addresses ("//host/...") would slip past the check above, so ban them.
+  const rel = [...html.matchAll(/(?:src|href)=["'](\/\/[^"']+)/g)].map((m) => m[1]);
+  !rel.length ? pass("no protocol-relative external addresses") : fail("no protocol-relative external addresses", rel.join(", "));
 }
 {
   /<!--\s*Chart Transposer v\d+\.\d+\.\d+\s*-->/.test(html)
