@@ -27,6 +27,8 @@ Used by Bob's band at rehearsal, so the live site must always work.
 - A line is a chord line when every token is a chord or a known marker (`|`, `x2`, `N.C.`, `%`, etc.).
 - Plain-text charts: expand tabs to 8-column stops before transposing, so chord and lyric lines stay aligned.
 - Charts typed in Word (tabs + proportional font) only line up in Word. "Chart from: Word" (or Auto, when it fits better) lays each line out as Word would (tab stops every 0.5 in, character widths from metric-compatible fonts: Carlito=Calibri, Arimo=Arial, Tinos=Times, Caladea=Cambria), finds the letter under each chord, and rebuilds the line with spaces. Auto picks the font and size where the most chords land on word starts; ties go to the common Word defaults (Calibri 11 first). Aptos (Word's newest default) has no open metric clone yet.
+- Charts lined up in Apple Notes (spaces + proportional font, any font) only line up in that font. The paste's formatted copy names the font when there is one; otherwise "Chart from: Notes" or Auto tries the likely fonts. The browser measures installed fonts; built-in widths are the fallback. Auto needs clear evidence before it treats a spaces-only chart as Notes, so fixed-width charts are left alone. The Original box shows the chart in the font it was lined up in.
+- Save PDF is built in the page (Letter, Courier, one type size small enough for the longest line, never wraps, a chord line stays with its lyric). Copy for Notes respaces chords for the chart's own font and sends that font along.
 - Keep each chord at its original column; if a longer chord would collide, add one space.
 - Slash chords: transpose the chord and the bass note separately (`C/E` → `G/B`).
 - Spelling: notes in the target key use that key's accidentals; borrowed chords keep the original's sharp/flat direction (`Fm/Ab` in C → `Cm/Eb` in G). A natural note the original key normally sharpens is a lowered note and is spelled flat (`C` in A → `Bb` in G).
@@ -43,4 +45,5 @@ Automated in `tests/regression.mjs`, run by GitHub Actions (`.github/workflows/c
 - `[C]Words [Am]here` → `[G]Words [Em]here`
 - A → G: `C` → `Bb`, `F` → `Eb`
 - A chart lined up in Word (Calibri 11, tabs + spaces) keeps each chord on the same word.
+- A chart lined up in Notes with spaces (standard font or Times, with or without soft line breaks) keeps each chord on its word; the fixed-width version of the same chart is unchanged.
 - Never commit copyrighted lyrics as test data; write original lines.
