@@ -92,6 +92,50 @@ console.log("Charts typed in Word (tabs + proportional font)");
   !problems.length ? pass("each chord lands on the same word as in Word") : fail("each chord lands on the same word as in Word", problems.join("; "));
 }
 
+console.log("Charts lined up in Apple Notes (spaces only, proportional font)");
+{
+  const chars = JSON.parse(html.match(/const WORD_CHARS = (".*?");/)[1]);
+  const vals = html.match(/const INTER = "(.*?)";/)[1].split(",").map(Number);
+  const w = Object.fromEntries([...chars].map((c, i) => [c, vals[i]]));
+  const xOf = (s) => [...s].reduce((x, ch) => x + (w[ch] ?? w.n), 0);
+  const song = [
+    ["Little willow, will it still be still", [["C", "Little"], ["F", "will"], ["G", "still"]]],
+    ["Morning comes along the mountain road tonight", [["C", "Morning"], ["Am", "mountain"], ["G7", "tonight"]]],
+    ["We will wander home when summer swims away", [["F", "wander"], ["Dm7", "summer"], ["C", "away"]]],
+  ];
+  const line = (lyric, t) => t.reduce((l, [chord, word]) => {
+    const x = xOf(lyric.slice(0, lyric.indexOf(word)));
+    while (xOf(l) + w[" "] / 2 < x) l += " ";
+    return l + chord;
+  }, "");
+  for (const [label, br] of [["", "\n"], [" with Notes soft line breaks", "\u2028"]]) {
+    const out = transpose(song.map(([l, t]) => line(l, t) + br + l).join(br)).text.split("\n");
+    const bad = [];
+    song.forEach(([lyric, t], i) => {
+      const cols = [...(out[2 * i] || "").matchAll(/\S+/g)].map((m) => m.index);
+      t.forEach(([, word], k) => { if (cols[k] !== lyric.indexOf(word)) bad.push(`"${word}": chord at ${cols[k]}, word at ${lyric.indexOf(word)}`); });
+      if (out[2 * i + 1] !== lyric) bad.push(`lyric changed: ${out[2 * i + 1]}`);
+    });
+    !bad.length ? pass("each chord lands on its word" + label) : fail("each chord lands on its word" + label, bad.join("; "));
+  }
+  const mono = song.map(([l, t]) => t.reduce((s, [c, word]) => s.padEnd(l.indexOf(word)) + c, "") + "\n" + l).join("\n");
+  transpose(mono, "C", "C").text === mono ? pass("fixed-width version of the same chart is left alone") : fail("fixed-width version of the same chart is left alone", transpose(mono, "C", "C").text);
+}
+
+{
+  // A Notes chart whose text came from a web page or Word keeps that font, often Times.
+  const chars = JSON.parse(html.match(/const WORD_CHARS = (".*?");/)[1]);
+  const vals = JSON.parse(html.match(/const WORD_FONTS = (\{.*?\});/)[1]).Times.split(",").map(Number);
+  const w = Object.fromEntries([...chars].map((c, i) => [c, vals[i]]));
+  const xOf = (s) => [...s].reduce((x, ch) => x + w[ch], 0);
+  const song = ["Little willow, will it still be still", "Morning comes along the mountain road tonight", "We will wander home when summer swims away"];
+  const at = [[0, 15, 23], [0, 24, 38], [8, 25, 38]];
+  const src = song.map((l, i) => at[i].reduce((s, k) => { while (xOf(s) + w[" "] / 2 < xOf(l.slice(0, k))) s += " "; return s + "C"; }, "") + "\n" + l).join("\n");
+  const out = transpose(src).text.split("\n");
+  const got = JSON.stringify(song.map((_, i) => [...out[2 * i].matchAll(/\S+/g)].map((m) => m.index)));
+  got === JSON.stringify(at) ? pass("a Notes chart in Times lines up too") : fail("a Notes chart in Times lines up too", got);
+}
+
 console.log("Safety");
 {
   const out = transpose('<img src=x onerror="alert(1)"> [C]la').html;
