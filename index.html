@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Chart Transposer v1.3.0 -->
+<!-- Chart Transposer v1.4.0 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -27,6 +27,8 @@
   label { display:block; font-size:.78rem; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px; }
   select, button { font: inherit; font-size: 1rem; border-radius: 10px; border:1px solid var(--line);
     background: var(--bg); color: var(--ink); padding: 9px 12px; }
+  #title { font: inherit; font-size: 1rem; border-radius: 10px; border:1px solid var(--line);
+    background: var(--bg); color: var(--ink); padding: 9px 12px; max-width: 100%; }
   select { min-width: 110px; }
   button { cursor:pointer; font-weight:600; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -90,6 +92,7 @@
           <button data-v="auto" class="on">Auto</button>
           <button data-v="plain">Plain text</button>
           <button data-v="word">Word</button>
+          <button data-v="notes">Notes</button>
         </div>
       </div>
     </div>
@@ -118,10 +121,17 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
       <h2>Transposed</h2>
       <div style="display:flex;gap:8px;align-items:center">
         <span class="toast" id="toast"></span>
-        <button class="primary" id="copy">Copy</button>
       </div>
     </div>
     <pre id="output"></pre>
+    <div class="controls" style="margin-top:12px">
+      <div><label for="title">Song title (for the PDF)</label>
+        <input id="title" autocomplete="off" placeholder="Optional"></div>
+      <button class="primary" id="pdf">Save PDF</button>
+      <button id="copynotes">Copy for Notes</button>
+      <button id="copy">Copy monospaced</button>
+    </div>
+    <p class="note">The PDF shrinks the type to fit your longest line, so nothing wraps. Copy for Notes respaces the chords so they line up in Notes without Monostyled.</p>
     <div style="margin-top:12px">
       <label>Chord changes</label>
       <div class="chips" id="map"></div>
@@ -321,12 +331,75 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
     ["Times", 14], ["Cambria", 14]];
   const TAB_PT = 36; // Word's default tab stops: every half inch
 
+  // Notes charts are in the system font (San Francisco) or, when the text came from a
+  // web page or Word, in whatever font it had there, often Times. The browser measures
+  // each installed font; where one is missing, built-in look-alike widths are used
+  // (Inter for San Francisco). San Francisco's letter spacing changes with size, so
+  // each likely size is its own candidate; other fonts just scale.
+  const INTER = "631,407,610,618,646,608,620,566,619,620,281,288,466,633,642,982,644,300,365,365,501,662,288,460,288,360,288,302,662,662,662,511,966,690,654,730,722,601,590,746,743,269,571,672,565,903,753,765,639,765,644,642,646,744,690,985,682,679,629,365,360,365,471,456,323,562,612,571,612,583,370,613,591,242,242,549,242,876,591,600,612,612,376,528,327,591,562,818,546,562,552,426,333,426,662,261,261,440,440,864,500,1000";
+  const widths = csv => { const v = csv.split(",").map(Number), m = {}; [...WORD_CHARS].forEach((c, i) => m[c] = v[i]); return m; };
+  const pen = (() => { try { return document.createElement("canvas").getContext("2d"); } catch (e) { return null; } })();
+  const sizeOf = (css, t) => { pen.font = css; return pen.measureText(t).width; };
+  const SAMPLE = "Wimble fog 123";
+  const quoted = f => '"' + f.replace(/["\\]/g, "") + '"';
+  const installed = f => !!pen && sizeOf(`40px ${quoted(f)}, monospace`, SAMPLE) === sizeOf(`40px ${quoted(f)}, serif`, SAMPLE);
+  // Add a font to WORD_W under "Notes <name>"; returns its profile, or null if unknown
+  function addFont(name, pt, css, base, measure) {
+    const key = "Notes " + name;
+    if (!WORD_W[key]) {
+      if (!base && !measure) return null;
+      const m = widths(base || INTER);
+      if (measure) {
+        const font = `${pt}px ${css}`, seen = new Map();
+        for (const c of WORD_CHARS) { const x = sizeOf(font, c); if (x > 0) m[c] = x / pt * 1000; }
+        // Width of a whole run of text, kerning included, in thousandths of the size
+        m.run = t => {
+          if (!seen.has(t)) { if (seen.size > 20000) seen.clear(); seen.set(t, sizeOf(font, t) / pt * 1000); }
+          return seen.get(t);
+        };
+      }
+      m.tab = 28; // Notes' default tab stops
+      m.css = css; m.label = name;
+      WORD_W[key] = m;
+    }
+    return [key, pt];
+  }
+  const BASE = { "Times New Roman": "Times", "Times": "Times", "Arial": "Arial", "Helvetica": "Arial", "Calibri": "Calibri", "Cambria": "Cambria" };
+  const namedFont = f => addFont(f, 17, quoted(f) + ", " + (/times|cambria|georgia/i.test(f) ? "serif" : "sans-serif"), WORD_FONTS[BASE[f]], installed(f));
+  const APPLE = !!pen && /Mac|iPhone|iPad/.test(navigator.platform || "");
+  const NOTES_PT = APPLE && !(navigator.maxTouchPoints > 1) ? 13 : 17; // usual size: Mac 13, iPad and iPhone 17
+  const SYSTEM = "-apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif";
+  const SF_PROFILES = [NOTES_PT, ...(APPLE ? [17, 13, 12, 14, 15, 16, 18, 19, 20].filter(n => n !== NOTES_PT) : [])]
+    .map(pt => addFont(`standard font, ${pt} pt`, pt, SYSTEM, INTER, APPLE));
+  const NOTES_PROFILES = [...SF_PROFILES, ...["Times New Roman", "Helvetica", "Calibri", "Cambria", "Helvetica Neue", "Georgia", "Verdana"].map(namedFont).filter(Boolean)];
+
+  // Fonts named in the formatted copy of a paste, if there is one
+  let pasted = [];
+  try { pasted = JSON.parse(localStorage.getItem("transposer-fonts") || "[]"); } catch (e) {}
+  function fontsIn(html) {
+    const names = new Set();
+    html = html.replace(/&quot;/g, "'");
+    for (const m of html.matchAll(/font-family:\s*['"]?([^'";,}<>]+)/gi)) names.add(m[1].trim());
+    for (const m of html.matchAll(/font:[^;"}<>]*?\d(?:\.\d+)?(?:px|pt)(?:\/[\w.]+)?\s+['"]?([^'";,}<>]+)/gi)) names.add(m[1].trim());
+    return [...names].slice(0, 6);
+  }
+  function pastedProfiles() {
+    return pasted.flatMap(f => /^(-apple-system|system-ui|BlinkMacSystemFont|\.?SF|\.?AppleSystemUI)/i.test(f) ? SF_PROFILES : [namedFont(f)]).filter(Boolean);
+  }
+  const isFixed = ([key]) => Math.abs(WORD_W[key].i - WORD_W[key].W) < 1;
+
   // x position (pt) where each character starts, as Word would lay it out
   function wordXs(line, w, pt) {
     const xs = []; let x = 0;
+    if (w.run && !line.includes("\t")) {
+      let t = "";
+      for (const ch of line) { xs.push(w.run(t) / 1000 * pt); t += ch; }
+      xs.push(w.run(t) / 1000 * pt);
+      return xs;
+    }
     for (const ch of line) {
       xs.push(x);
-      if (ch === "\t") x = (Math.floor(x / TAB_PT + 1e-9) + 1) * TAB_PT;
+      if (ch === "\t") { const t = w.tab || TAB_PT; x = (Math.floor(x / t + 1e-9) + 1) * t; }
       else x += ((w[ch] ?? w.n) / 1000) * pt;
     }
     xs.push(x);
@@ -349,7 +422,7 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
         n++; d += Math.min(dist, 3); if (dist < 0.5) hits++;
       }
     }
-    return n ? { rate: hits / n, mean: d / n } : { rate: 0, mean: Infinity };
+    return n ? { rate: hits / n, mean: d / n, n } : { rate: 0, mean: Infinity, n };
   }
   const better = (a, b) => a.rate > b.rate + 1e-9 || (Math.abs(a.rate - b.rate) < 1e-9 && a.mean < b.mean - 1e-9);
   function fitPlain(lines) {
@@ -358,9 +431,9 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
       return { cx: idx(c), lx: idx(l), unit: 1 };
     });
   }
-  function bestWordProfile(lines) {
+  function bestWordProfile(lines, profiles = WORD_PROFILES) {
     let best = null;
-    for (const [font, pt] of WORD_PROFILES) {
+    for (const [font, pt] of profiles) {
       const w = WORD_W[font];
       const r = fit(lines, (c, l) => ({ cx: wordXs(c, w, pt), lx: wordXs(l, w, pt), unit: (w.n / 1000) * pt }));
       if (!best || better(r, best)) best = { font, pt, ...r };
@@ -394,8 +467,11 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
         const x = cx[m.index]; let col;
         if (L && x <= L.lx[l.length]) {
           let j = 0, bd = Infinity;
-          [...l].forEach((ch, k) => { if (!isBlank(ch) && Math.abs(L.lx[k] - x) < bd) { bd = Math.abs(L.lx[k] - x); j = k; } });
-          for (let k = j; k >= Math.max(0, j - 2); k--) if (!isBlank(l[k]) && (k === 0 || isBlank(l[k - 1]))) { j = k; break; }
+          [...l].forEach((ch, k) => { if ((w.run || !isBlank(ch)) && Math.abs(L.lx[k] - x) < bd) { bd = Math.abs(L.lx[k] - x); j = k; } });
+          if (isBlank(l[j]) && j + 1 < l.length && Math.abs(L.lx[j + 1] - x) <= sp * 0.75) j++;
+          // Snap to the start of the word. With exact widths (Notes on an Apple device),
+          // only when the chord is within a space's width, so mid-word chords stay put.
+          for (let k = j; k >= Math.max(0, j - 2); k--) if ((!w.run || Math.abs(L.lx[k] - x) <= sp * 0.6) && !isBlank(l[k]) && (k === 0 || isBlank(l[k - 1]))) { j = k; break; }
           col = L.cols[j];
         } else if (L) col = L.s.length + Math.round((x - L.lx[l.length]) / unit);
         else col = Math.round(x / unit);
@@ -416,17 +492,32 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
     return out;
   };
 
-  let lastPlain = "";
+  let lastPlain = "", notesFont = NOTES_PROFILES[0][0];
   function render() {
     found.clear();
-    const raw = input.value.replace(/\r\n?/g, "\n").split("\n").map(l => l.replace(/\u00a0/g, " "));
+    const raw = input.value.replace(/\r\n?|[\u2028\u2029]/g, "\n").split("\n").map(l => l.replace(/\u00a0/g, " "));
     // Charts typed in Word (tabs + a proportional font) only line up in Word,
     // so rebuild them the way Word would draw them.
     let wordProfile = null, lines;
-    if (layout === "word" || (layout === "auto" && raw.some(l => l.includes("\t") && isChordLine(l)))) {
+    const tabbed = raw.some(l => l.includes("\t") && isChordLine(l));
+    if (layout === "word" || (layout === "auto" && tabbed)) {
       const p = bestWordProfile(raw);
       if (layout === "word" || better(p, fitPlain(raw))) wordProfile = p;
     }
+    // Charts lined up in Apple Notes usually use spaces only, so there is no tab to
+    // give them away. If the paste named its fonts, trust those. Otherwise Auto switches
+    // only on clear evidence: at least 4 chords, and clearly more of them landing on
+    // words than when read as fixed-width text.
+    const named = pastedProfiles(), soft = named.filter(p => !isFixed(p));
+    if (layout === "notes") wordProfile = bestWordProfile(raw, soft.length ? soft : NOTES_PROFILES);
+    else if (layout === "auto" && !(named.length && !soft.length)) {
+      const p = bestWordProfile(raw, soft.length ? soft : NOTES_PROFILES), now = wordProfile || fitPlain(raw);
+      if (soft.length ? p.n > 0 && p.rate >= now.rate - 0.1 : p.n >= 4 && p.rate >= now.rate + 0.1) wordProfile = p;
+    }
+    const inNotes = !!(wordProfile && wordProfile.font.startsWith("Notes"));
+    // Show the original in the font it was lined up in, or it looks scrambled
+    input.style.font = inNotes ? `${wordProfile.pt}px/1.5 ${WORD_W[wordProfile.font].css}` : "";
+    notesFont = inNotes ? wordProfile.font : NOTES_PROFILES[0][0];
     if (wordProfile) lines = fromWord(raw, wordProfile).lines;
     else lines = raw.map(expand);
     const P = [], H = [];
@@ -442,7 +533,9 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
     $("shift").innerHTML = s === 0
       ? "Same key, nothing to change."
       : `<b>${f} → ${t}</b>: up ${s} semitone${s>1?"s":""} (or down ${12-s}). Capo tip: if you want to keep your ${f} shapes, put a capo on fret ${s}.`;
-    if (wordProfile) $("shift").innerHTML += `<br>Lined up the way Word shows it (closest match: ${wordProfile.font} ${wordProfile.pt} pt).`;
+    if (wordProfile) $("shift").innerHTML += wordProfile.font.startsWith("Notes")
+      ? "<br>Lined up the way Notes shows it (" + esc(WORD_W[wordProfile.font].label) + ")."
+      : `<br>Lined up the way Word shows it (closest match: ${wordProfile.font} ${wordProfile.pt} pt).`;
 
     const map = $("map"); map.innerHTML = "";
     if (!found.size) { map.innerHTML = '<span class="note" style="margin:0">No chords found yet.</span>'; }
@@ -456,9 +549,14 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
     try {
       localStorage.setItem("transposer-prefs", JSON.stringify({from: fromSel.value, to: toSel.value, spell, layout}));
       localStorage.setItem("transposer-draft", input.value);
+      localStorage.setItem("transposer-fonts", JSON.stringify(pasted));
     } catch (e) {}
   }
 
+  input.addEventListener("paste", e => {
+    const html = e.clipboardData ? e.clipboardData.getData("text/html") : "";
+    pasted = html ? fontsIn(html) : [];
+  });
   input.addEventListener("input", render);
   fromSel.addEventListener("change", render);
   toSel.addEventListener("change", render);
@@ -466,17 +564,100 @@ ChordPro style works too: [C]Words [Am]here"></textarea>
   $("down").onclick = () => { toSel.value = (+toSel.value + 11) % 12; render(); };
   document.querySelectorAll("#spell button").forEach(b => b.onclick = () => { spell = b.dataset.v; render(); });
   document.querySelectorAll("#layout button").forEach(b => b.onclick = () => { layout = b.dataset.v; render(); });
-  $("clear").onclick = () => { input.value = ""; render(); input.focus(); };
+  $("clear").onclick = () => { input.value = ""; pasted = []; render(); input.focus(); };
 
   function flash(msg) { const t = $("toast"); t.textContent = msg; setTimeout(() => t.textContent = "", 2000); }
-  $("copy").onclick = async () => {
+  async function copyText(text, msg) {
     if (!lastPlain.trim()) return flash("Nothing to copy yet");
-    try { await navigator.clipboard.writeText(lastPlain); flash("Copied"); }
-    catch (e) {
-      const r = document.createRange(); r.selectNodeContents(output);
-      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-      flash("Selected, tap Copy in the menu");
+    try { await navigator.clipboard.writeText(text); flash(msg); }
+    catch (e) { flash("Copying was blocked, please try again"); }
+  }
+  $("copy").onclick = () => copyText(lastPlain, "Copied");
+  $("copynotes").onclick = async () => {
+    if (!lastPlain.trim()) return flash("Nothing to copy yet");
+    const w = WORD_W[notesFont];
+    if (w.css !== SYSTEM) {
+      // Not Notes' standard font, so send the font along with the text
+      const body = forNotes(lastPlain, w).split("\n").map(l => `<div>${esc(l).replace(/ /g, "&nbsp;") || "<br>"}</div>`).join("");
+      const html = `<div style="font-family:${w.css.replace(/"/g, "'")};font-size:17px">${body}</div>`;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          "text/html": new Blob([html], { type: "text/html" }),
+          "text/plain": new Blob([forNotes(lastPlain, w)], { type: "text/plain" }) })]);
+        return flash("Copied for Notes");
+      } catch (e) {} // fall back to plain text, spaced for the standard font
     }
+    copyText(forNotes(lastPlain, w.css === SYSTEM ? w : WORD_W[SF_PROFILES[0][0]]), "Copied for Notes");
+  };
+
+  // Respace chord lines so they line up in a proportional font w.
+  function forNotes(text, w) {
+    const L = text.split("\n"), X = t => w.run ? w.run(t) / 1000 : wordXs(t, w, 1).pop();
+    return L.map((c, i) => {
+      const l = L[i + 1];
+      if (!isChordLine(c) || !l || !l.trim() || isChordLine(l)) return c;
+      let out = "";
+      for (const m of c.matchAll(/\S+/g)) {
+        const over = m.index - l.length;
+        const x = over <= 0 ? X(l.slice(0, m.index)) : X(l) + over * w.n / 1000;
+        if (out) out += " ";
+        while (X(out) + w[" "] / 2000 < x) out += " ";
+        out += m[0];
+      }
+      return out;
+    }).join("\n");
+  }
+
+  // ---- PDF -----------------------------------------------------------------
+  // Built right here in the browser: Letter page, Courier, one size for the whole
+  // song, small enough that the longest line fits. A chord line never parts from its lyric.
+  const ANSI = {"‘":145,"’":146,"“":147,"”":148,"•":149,"–":150,"—":151,"…":133};
+  const pdfStr = t => [...t].map(c => c === "♭" ? "b" : c === "♯" ? "#" : c).map(c => {
+    const n = ANSI[c] || c.codePointAt(0);
+    if (n < 32 || n > 255 || (n > 126 && n < 160 && !ANSI[c])) return "?";
+    return n > 126 || "()\\".includes(c) ? "\\" + n.toString(8).padStart(3, "0") : c;
+  }).join("");
+  function makePdf(text, title) {
+    const W = 612, H = 792, M = 45, head = title ? 32 : 0, L = text.split("\n").map(l => l.trimEnd());
+    while (L.length && !L[0]) L.shift();
+    while (L.length && !L[L.length - 1]) L.pop();
+    const wide = Math.max(1, ...L.map(l => [...l].length));
+    let fs = Math.min(12, (W - 2 * M) / (wide * 0.6));
+    const onePage = (H - 2 * M - head) / (L.length * 1.2);
+    if (onePage < fs && onePage >= 9) fs = onePage; // a little smaller saves a page turn
+    fs = Math.floor(fs * 100) / 100;
+    const ld = fs * 1.2, pages = [[]]; let y = H - M - head;
+    for (let i = 0; i < L.length; i++) {
+      const unit = [L[i]];
+      if (/^\s*\[[^\]]+\]\s*$/.test(L[i]) && L[i + 1]) unit.push(L[++i]);
+      if (isChordLine(L[i]) && L[i + 1] && !isChordLine(L[i + 1])) unit.push(L[++i]);
+      if (y - unit.length * ld < M - 0.1 && pages[pages.length - 1].length) { pages.push([]); y = H - M; }
+      for (const l of unit) {
+        y -= ld;
+        if (l) pages[pages.length - 1].push(`BT /${isChordLine(l) ? "F2" : "F1"} ${fs} Tf ${M} ${(y + ld * 0.25).toFixed(2)} Td (${pdfStr(l)}) Tj ET`);
+      }
+    }
+    if (title) pages[0].unshift(`BT /F3 18 Tf ${M} ${H - M - 16} Td (${pdfStr(title)}) Tj ET`);
+    const O = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => 6 + i * 2 + " 0 R").join(" ")}]>>`,
+      ...["Courier", "Courier-Bold", "Helvetica-Bold"].map(f => `<</Type/Font/Subtype/Type1/BaseFont/${f}/Encoding/WinAnsiEncoding>>`)];
+    pages.forEach((p, i) => {
+      const c = p.join("\n");
+      O.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R/F3 5 0 R>>>>/Contents ${7 + i * 2} 0 R>>`, `<</Length ${c.length}>>stream\n${c}\nendstream`);
+    });
+    let d = "%PDF-1.4\n";
+    const at = O.map((o, i) => { const k = d.length; d += `${i + 1} 0 obj\n${o}\nendobj\n`; return k; }), x = d.length;
+    return d + `xref\n0 ${O.length + 1}\n0000000000 65535 f \n${at.map(k => String(k).padStart(10, "0") + " 00000 n \n").join("")}trailer\n<</Size ${O.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+  }
+  async function savePdf(name, blob) {
+    const a = document.createElement("a"), u = URL.createObjectURL(blob);
+    a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+  }
+  $("pdf").onclick = async () => {
+    if (!lastPlain.trim()) return flash("Nothing to save yet");
+    const title = $("title").value.trim(), name = (title.replace(/[^\p{L}\d ._-]/gu, "").trim() || "Chord chart") + ".pdf";
+    try { await savePdf(name, new Blob([makePdf(lastPlain, title)], { type: "application/pdf" })); flash("PDF ready"); }
+    catch (e) { flash("The PDF was not saved"); }
   };
 
   render();
